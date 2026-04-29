@@ -2,13 +2,13 @@
 <html lang="fr">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Carto CC49 - Import DXF & Dessin</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Carto CC49 - Import DXF & Dessin (Mobile)</title>
     
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     
-    <!-- Leaflet & Geoman (Dessin) -->
+    <!-- Leaflet & Geoman -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@latest/dist/leaflet-geoman.css" />
     
@@ -16,42 +16,76 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.0/proj4.js"></script>
 
     <style>
-        #map { height: calc(100vh - 80px); width: 100%; }
+        /* Utilisation de l'unité svh (small viewport height) pour mobile */
+        #map { height: calc(100svh - 64px); width: 100%; }
+        @media (min-width: 768px) {
+            #map { height: calc(100vh - 80px); }
+        }
+
         .loading-overlay {
             display: none;
-            position: absolute;
+            position: fixed;
             top: 0; left: 0; right: 0; bottom: 0;
-            background: rgba(255,255,255,0.7);
-            z-index: 2000;
+            background: rgba(255,255,255,0.85);
+            z-index: 9999;
             justify-content: center;
             align-items: center;
             flex-direction: column;
         }
-        .legend-panel {
-            max-height: 400px;
-            overflow-y: auto;
+
+        /* Style spécifique pour la légende sur mobile */
+        @media (max-width: 767px) {
+            #legend-container {
+                position: fixed;
+                bottom: -100%;
+                left: 0;
+                right: 0;
+                width: 100%;
+                max-height: 70vh;
+                background: white;
+                z-index: 2000;
+                transition: bottom 0.3s ease-in-out;
+                border-radius: 20px 20px 0 0;
+                box-shadow: 0 -10px 25px rgba(0,0,0,0.15);
+            }
+            #legend-container.open {
+                bottom: 0;
+            }
+            .legend-panel { max-height: 50vh; }
+            /* Repositionnement des contrôles Leaflet pour ne pas gêner le bas */
+            .leaflet-bottom.leaflet-left { bottom: 20px; }
         }
-        .leaflet-top.leaflet-left { top: 120px; }
+
+        .leaflet-top.leaflet-left { top: 10px; }
+        @media (min-width: 768px) {
+            .leaflet-top.leaflet-left { top: 100px; }
+        }
         
-        /* Style pour le sélecteur de couleur discret */
         .color-picker-wrapper {
             position: relative;
-            width: 16px;
-            height: 16px;
+            width: 24px;
+            height: 24px;
             border-radius: 50%;
             overflow: hidden;
             cursor: pointer;
-            border: 1px solid #ddd;
+            border: 2px solid white;
+            box-shadow: 0 0 0 1px #ddd;
         }
         .color-picker-wrapper input[type="color"] {
             position: absolute;
             top: -5px;
             left: -5px;
-            width: 30px;
-            height: 30px;
+            width: 40px;
+            height: 40px;
             cursor: pointer;
             border: none;
             background: none;
+        }
+
+        /* Amélioration visuelle pour Geoman sur mobile */
+        .leaflet-pm-toolbar.leaflet-bar {
+            border: none !important;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.1) !important;
         }
     </style>
 </head>
@@ -63,68 +97,62 @@
         <p class="mt-4 font-bold text-indigo-800">Traitement en cours...</p>
     </div>
 
-    <!-- Modale de saisie des attributs de dessin -->
-    <div id="attr-modal" class="hidden fixed inset-0 bg-black/50 z-[3000] flex items-center justify-center backdrop-blur-sm">
-        <div class="bg-white p-6 rounded-lg shadow-2xl w-96 border border-gray-200">
+    <!-- Modale de saisie des attributs (Ajustée pour mobile) -->
+    <div id="attr-modal" class="hidden fixed inset-0 bg-black/60 z-[5000] flex items-center justify-center backdrop-blur-sm p-4">
+        <div class="bg-white p-6 rounded-2xl shadow-2xl w-full max-w-sm border border-gray-100">
             <h3 class="font-bold text-lg text-gray-800 mb-4 flex items-center gap-2">
                 <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-indigo-500" viewBox="0 0 20 20" fill="currentColor">
                     <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
                 </svg>
                 Attributs de l'objet
             </h3>
-            <label class="block text-xs font-semibold text-gray-600 uppercase mb-1">Nom / Référence</label>
-            <input type="text" id="attr-name" placeholder="Ex: Poteau électrique 12" class="w-full mb-4 p-2 border border-gray-300 rounded focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+            <label class="block text-xs font-bold text-gray-400 uppercase mb-1">Nom / Référence</label>
+            <input type="text" id="attr-name" placeholder="Ex: Poteau électrique" class="w-full mb-4 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none">
             
-            <label class="block text-xs font-semibold text-gray-600 uppercase mb-1">Commentaire</label>
-            <textarea id="attr-comment" placeholder="Vos observations..." rows="3" class="w-full mb-6 p-2 border border-gray-300 rounded focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+            <label class="block text-xs font-bold text-gray-400 uppercase mb-1">Commentaire</label>
+            <textarea id="attr-comment" placeholder="Vos observations..." rows="3" class="w-full mb-6 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
             
-            <div class="flex justify-end gap-3">
-                <button onclick="closeAttrModal(false)" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded transition">Annuler</button>
-                <button onclick="closeAttrModal(true)" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded transition">Enregistrer</button>
+            <div class="flex gap-3">
+                <button onclick="closeAttrModal(false)" class="flex-1 py-3 bg-gray-100 text-gray-600 font-bold rounded-xl active:bg-gray-200 transition">Annuler</button>
+                <button onclick="closeAttrModal(true)" class="flex-1 py-3 bg-indigo-600 text-white font-bold rounded-xl active:bg-indigo-700 transition shadow-lg shadow-indigo-200">Enregistrer</button>
             </div>
         </div>
     </div>
 
-    <header class="h-20 bg-slate-900 text-white flex items-center justify-between px-6 shadow-lg">
-        <div class="flex items-center gap-3">
-            <div class="bg-indigo-500 p-2 rounded-lg">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+    <!-- Header adaptatif -->
+    <header class="h-16 md:h-20 bg-slate-900 text-white flex items-center justify-between px-4 md:px-6 shadow-lg z-[2100] relative">
+        <div class="flex items-center gap-2 md:gap-3">
+            <div class="bg-indigo-500 p-1.5 md:p-2 rounded-lg">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 md:h-6 md:w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
                 </svg>
             </div>
             <div>
-                <h1 class="text-lg font-bold leading-none">VIEWER DXF - VAL D'EUROPE</h1>
-                <p class="text-[10px] text-indigo-400 tracking-widest uppercase">Cartographie & Dessin</p>
+                <h1 class="text-sm md:text-lg font-bold leading-none uppercase">VAL D'EUROPE</h1>
+                <p class="hidden md:block text-[10px] text-indigo-400 tracking-widest uppercase">Cartographie DXF</p>
             </div>
         </div>
         
-        <div class="flex gap-3 items-center">
-            <!-- Actions Projet -->
-            <div class="flex bg-slate-800 rounded p-1 border border-slate-700">
-                <label class="hover:bg-slate-700 text-gray-300 px-3 py-1.5 rounded text-xs font-bold cursor-pointer transition flex items-center gap-2" title="Ouvrir un projet sauvegardé">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <div class="flex gap-2 items-center">
+            <div class="flex bg-slate-800 rounded-lg p-1 border border-slate-700">
+                <label class="p-2 text-emerald-400 cursor-pointer" title="Ouvrir">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 19a2 2 0 01-2-2V7a2 2 0 012-2h4l2 2h4a2 2 0 012 2v1M5 19h14a2 2 0 002-2v-5a2 2 0 00-2-2H9a2 2 0 00-2 2v5a2 2 0 01-2 2z" />
                     </svg>
-                    OUVRIR
                     <input type="file" id="loadProjectInput" class="hidden" accept=".json">
                 </label>
-                
-                <button onclick="saveProject()" class="hover:bg-slate-700 text-gray-300 px-3 py-1.5 rounded text-xs font-bold cursor-pointer transition flex items-center gap-2 border-l border-slate-600 pl-4" title="Télécharger toutes les données actuelles">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <button onclick="saveProject()" class="p-2 text-sky-400 border-l border-slate-600" title="Sauvegarder">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
                     </svg>
-                    SAUVEGARDER
                 </button>
             </div>
 
-            <div class="hidden md:block w-px h-8 bg-slate-700 mx-2"></div>
-
-            <!-- Import DXF -->
-            <label class="bg-indigo-600 hover:bg-indigo-500 text-white px-5 py-2 rounded text-sm font-bold cursor-pointer transition-all shadow-md flex items-center gap-2">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <label class="bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white p-2 md:px-4 md:py-2 rounded-lg text-xs font-bold cursor-pointer transition-all shadow-md flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
                 </svg>
-                IMPORTER DXF
+                <span class="hidden md:inline">DXF</span>
                 <input type="file" id="fileInput" class="hidden" accept=".dxf">
             </label>
         </div>
@@ -133,34 +161,46 @@
     <main class="relative">
         <div id="map"></div>
         
-        <!-- Rubrique Légende -->
-        <div class="absolute top-6 right-6 z-[1000] w-72 flex flex-col gap-3">
-            <div class="bg-white/95 backdrop-blur shadow-xl rounded-lg border border-gray-200 overflow-hidden">
-                <div class="bg-slate-800 text-white px-4 py-2 flex justify-between items-center">
-                    <span class="text-xs font-bold uppercase tracking-wider">Couches & Légende</span>
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7" />
-                    </svg>
+        <!-- Bouton bascule Légende sur Mobile -->
+        <button onclick="toggleLegend()" class="md:hidden absolute top-4 right-4 z-[1000] bg-white p-3 rounded-full shadow-xl border border-gray-200 text-slate-800 active:bg-gray-100">
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7" />
+            </svg>
+        </button>
+
+        <!-- Container Légende -->
+        <div id="legend-container" class="md:absolute md:top-6 md:right-6 md:w-72 flex flex-col gap-3">
+            <div class="bg-white/95 backdrop-blur md:shadow-2xl md:rounded-2xl border-t md:border border-gray-200 overflow-hidden">
+                <!-- Poignée pour mobile -->
+                <div class="md:hidden w-12 h-1.5 bg-gray-300 rounded-full mx-auto mt-3 mb-1" onclick="toggleLegend()"></div>
+                
+                <div class="px-5 py-3 flex justify-between items-center border-b border-gray-100">
+                    <span class="text-xs font-black uppercase tracking-widest text-slate-400">Couches & Légende</span>
+                    <button onclick="toggleLegend()" class="md:hidden text-gray-400">
+                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
+                            <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
+                        </svg>
+                    </button>
                 </div>
-                <div id="legend-content" class="legend-panel p-3 text-sm text-gray-600">
+                <div id="legend-content" class="legend-panel p-4 text-sm text-gray-600">
                     <!-- Généré dynamiquement -->
                 </div>
             </div>
         </div>
         
         <!-- Toast Notification -->
-        <div id="toast" class="absolute top-4 left-1/2 -translate-x-1/2 z-[4000] hidden transition-all">
-            <div class="bg-slate-800 text-white px-6 py-3 rounded shadow-2xl flex items-center gap-3 border border-slate-600">
-                <span id="toast-msg" class="text-sm font-medium"></span>
+        <div id="toast" class="fixed bottom-20 left-1/2 -translate-x-1/2 z-[6000] hidden transition-all w-[90%] md:w-auto">
+            <div class="bg-slate-900/90 text-white px-6 py-4 rounded-2xl shadow-2xl flex items-center gap-3 backdrop-blur border border-white/10">
+                <span id="toast-msg" class="text-sm font-semibold"></span>
             </div>
         </div>
 
-        <!-- Coordonnées CC49 -->
-        <div class="absolute bottom-6 left-1/2 -translate-x-1/2 z-[1000] flex flex-col gap-2 pointer-events-none">
-            <div class="bg-white/90 backdrop-blur px-4 py-2 rounded-full shadow-lg border border-gray-200 text-center pointer-events-auto flex items-center gap-3">
-                <span class="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Position CC49</span>
-                <div class="h-4 w-px bg-gray-300"></div>
-                <div id="coords-display" class="text-xs font-mono text-indigo-700 font-bold">X: 0.00 | Y: 0.00</div>
+        <!-- Coordonnées CC49 (Ajusté pour mobile) -->
+        <div class="absolute bottom-4 left-1/2 -translate-x-1/2 z-[1000] flex flex-col gap-2 pointer-events-none w-full px-4">
+            <div class="bg-white/95 backdrop-blur px-4 py-2 rounded-2xl shadow-lg border border-gray-200 text-center pointer-events-auto flex items-center justify-center gap-3 max-w-sm mx-auto">
+                <span class="text-[9px] font-bold text-gray-400 uppercase tracking-tighter shrink-0">CC49</span>
+                <div class="h-4 w-px bg-gray-200"></div>
+                <div id="coords-display" class="text-[11px] md:text-xs font-mono text-indigo-700 font-bold whitespace-nowrap">X: 0.00 | Y: 0.00</div>
             </div>
         </div>
     </main>
@@ -175,7 +215,6 @@
 
         window.addEventListener('beforeunload', function (e) {
             if (hasUnsavedChanges) {
-                // Message standard (le texte personnalisé n'est plus supporté par la plupart des navigateurs modernes mais déclenche l'alerte)
                 e.preventDefault();
                 e.returnValue = '';
             }
@@ -185,19 +224,19 @@
         const CC49_DEF = "+proj=lcc +lat_1=48.25 +lat_2=49.75 +lat_0=49 +lon_0=3 +x_0=1700000 +y_0=8200000 +ellps=GRS80 +units=m +no_defs";
         proj4.defs("EPSG:3950", CC49_DEF);
 
-        // BBOX Val d'Europe
         const VAL_EUROPE_BBOX = { minLat: 48.825, maxLat: 48.915, minLng: 2.700, maxLng: 2.850 };
 
         // --- CARTE LEAFLET ---
-        const map = L.map('map', { zoomControl: false, maxZoom: 24 }).setView([48.870, 2.775], 13);
+        const map = L.map('map', { zoomControl: false, maxZoom: 24, tap: true }).setView([48.870, 2.775], 13);
+        
+        // Repositionnement du zoom pour accessibilité mobile (bas gauche)
         L.control.zoom({ position: 'bottomleft' }).addTo(map);
 
         // --- FONDS DE PLAN ---
         const baseLayers = {
-            "IGN Orthophotos (HD)": L.tileLayer('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}', { maxNativeZoom: 19, maxZoom: 24, attribution: '&copy; IGN' }).addTo(map),
-            "Google Satellite": L.tileLayer('http://mt0.google.com/vt/lyrs=s&hl=fr&x={x}&y={y}&z={z}', { maxNativeZoom: 20, maxZoom: 24, attribution: '&copy; Google' }),
+            "IGN Ortho": L.tileLayer('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}', { maxNativeZoom: 19, maxZoom: 24, attribution: '&copy; IGN' }).addTo(map),
+            "Satellite": L.tileLayer('http://mt0.google.com/vt/lyrs=s&hl=fr&x={x}&y={y}&z={z}', { maxNativeZoom: 20, maxZoom: 24, attribution: '&copy; Google' }),
             "Google Plan": L.tileLayer('http://mt0.google.com/vt/lyrs=m&hl=fr&x={x}&y={y}&z={z}', { maxNativeZoom: 20, maxZoom: 24 }),
-            "Esri World Imagery": L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 19, maxZoom: 24 }),
             "Rues (OSM)": L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxNativeZoom: 19, maxZoom: 24 })
         };
         L.control.layers(baseLayers, null, { position: 'bottomright' }).addTo(map);
@@ -207,14 +246,14 @@
         
         const drawnItems = new L.FeatureGroup().addTo(map);
         layersStorage['drawn_layers'] = {
-            name: "Dessins Utilisateur",
-            color: "#6366f1", // Couleur par défaut Indigo
+            name: "Mes Dessins",
+            color: "#6366f1",
             layer: drawnItems,
             type: "drawn",
             permanent: true 
         };
 
-        // --- GEOMAN ---
+        // --- GEOMAN (Configuré pour mobile) ---
         map.pm.addControls({
             position: 'topleft',
             drawCircle: false, drawCircleMarker: false, drawRectangle: false, cutPolygon: false,
@@ -222,8 +261,10 @@
         });
         map.pm.setGlobalOptions({ 
             layerGroup: drawnItems,
-            templineStyle: { color: '#6366f1' },
-            hintlineStyle: { color: '#6366f1', dashArray: [5, 5] }
+            templineStyle: { color: '#6366f1', weight: 4 },
+            hintlineStyle: { color: '#6366f1', dashArray: [5, 5] },
+            snappable: true,
+            snapDistance: 20
         });
 
         let pendingLayer = null;
@@ -231,15 +272,14 @@
         map.on('pm:create', (e) => {
             hasUnsavedChanges = true;
             pendingLayer = e.layer;
-            // Appliquer la couleur actuelle de la couche de dessin
             if (pendingLayer.setStyle) {
-                pendingLayer.setStyle({ color: layersStorage['drawn_layers'].color });
+                pendingLayer.setStyle({ color: layersStorage['drawn_layers'].color, weight: 4 });
             }
             
             document.getElementById('attr-modal').classList.remove('hidden');
             document.getElementById('attr-name').value = '';
             document.getElementById('attr-comment').value = '';
-            document.getElementById('attr-name').focus();
+            setTimeout(() => document.getElementById('attr-name').focus(), 100);
         });
 
         map.on('pm:remove', () => { hasUnsavedChanges = true; });
@@ -254,24 +294,34 @@
                 pendingLayer.feature.properties.name = name;
                 pendingLayer.feature.properties.comment = comment;
                 pendingLayer.bindPopup(`
-                    <div class="text-sm">
+                    <div class="text-sm p-1">
                         <strong class="text-indigo-700 block text-base">${name}</strong>
-                        ${comment ? `<p class="mt-1 text-gray-600">${comment.replace(/\n/g, '<br>')}</p>` : ''}
+                        ${comment ? `<p class="mt-2 text-gray-600 border-t pt-2">${comment.replace(/\n/g, '<br>')}</p>` : ''}
                     </div>
-                `);
+                `, { maxWidth: 250 });
             } else if (!save && pendingLayer) {
                 drawnItems.removeLayer(pendingLayer);
             }
             pendingLayer = null;
         };
 
-        // --- COORDONNÉES CURSEUR ---
-        map.on('mousemove', function(e) {
+        // --- NAVIGATION & LÉGENDE ---
+        window.toggleLegend = function() {
+            const container = document.getElementById('legend-container');
+            container.classList.toggle('open');
+        }
+
+        // --- COORDONNÉES ---
+        // Sur mobile, on utilise le centre de la carte car il n'y a pas de souris
+        const updateCoords = (latlng) => {
             try {
-                const pt = proj4("EPSG:4326", "EPSG:3950", [e.latlng.lng, e.latlng.lat]);
+                const pt = proj4("EPSG:4326", "EPSG:3950", [latlng.lng, latlng.lat]);
                 document.getElementById('coords-display').innerText = `X: ${pt[0].toFixed(2)} | Y: ${pt[1].toFixed(2)}`;
             } catch(err) {}
-        });
+        };
+
+        map.on('mousemove', (e) => { if (!L.Browser.mobile) updateCoords(e.latlng); });
+        map.on('move', () => { if (L.Browser.mobile) updateCoords(map.getCenter()); });
 
         // --- IMPORT DXF ---
         document.getElementById('fileInput').addEventListener('change', async function(e) {
@@ -326,9 +376,9 @@
                     },
                     onEachFeature: function(feature, layer) {
                         layer.bindPopup(`
-                            <div class="text-xs">
-                                <span class="text-gray-400 uppercase font-bold tracking-tighter">Couche source</span>
-                                <div class="text-indigo-600 font-bold text-sm truncate">${fileName}</div>
+                            <div class="text-xs p-1">
+                                <span class="text-gray-400 uppercase font-black tracking-tighter">Source DXF</span>
+                                <div class="text-indigo-600 font-bold text-sm truncate mt-1">${fileName}</div>
                             </div>
                         `);
                     }
@@ -341,33 +391,29 @@
                     type: 'dxf'
                 };
 
-                map.fitBounds(leafletLayer.getBounds(), { padding: [40, 40] });
+                map.fitBounds(leafletLayer.getBounds(), { padding: [20, 20] });
                 renderLegend();
-                showToast(`${features.length} objets importés de ${fileName}.`, "indigo");
+                showToast(`${features.length} objets importés.`, "indigo");
             } else {
                 showToast("Aucun objet trouvé dans le secteur.", "orange");
             }
         }
 
-        // --- CHANGER COULEUR ---
         window.updateLayerColor = function(id, color) {
             if (!layersStorage[id]) return;
             layersStorage[id].color = color;
             
-            // Appliquer le style à la couche
             if (layersStorage[id].layer.setStyle) {
                 layersStorage[id].layer.setStyle({ color: color });
             } else if (layersStorage[id].layer instanceof L.FeatureGroup) {
-                // Pour les feature groups comme drawnItems
                 layersStorage[id].layer.eachLayer(l => {
                     if (l.setStyle) l.setStyle({ color: color });
                 });
             }
 
-            // Mettre à jour les options Geoman si c'est la couche de dessin
             if (id === 'drawn_layers') {
                 map.pm.setGlobalOptions({ 
-                    templineStyle: { color: color },
+                    templineStyle: { color: color, weight: 4 },
                     hintlineStyle: { color: color, dashArray: [5, 5] }
                 });
             }
@@ -376,7 +422,7 @@
             renderLegend();
         };
 
-        // Logic d'extraction (Inchangée)
+        // Logic d'extraction
         function isInsideValEurope(coords) {
             const points = Array.isArray(coords[0]) ? coords : [coords];
             return points.some(coord => {
@@ -442,7 +488,7 @@
             
             const keys = Object.keys(layersStorage);
             if (keys.length === 0) {
-                container.innerHTML = '<p class="italic text-gray-400 text-xs text-center py-2">Aucune couche active</p>';
+                container.innerHTML = '<p class="italic text-gray-400 text-xs text-center py-4">Aucune couche active</p>';
                 return;
             }
 
@@ -451,24 +497,24 @@
                 const isVisible = map.hasLayer(data.layer);
                 
                 const item = document.createElement('div');
-                item.className = "flex items-center justify-between mb-3 group bg-gray-50/50 p-2 rounded border border-transparent hover:border-gray-200 hover:bg-white transition shadow-sm";
+                item.className = "flex items-center justify-between py-3 px-1 border-b border-gray-50 last:border-0";
                 
-                // Color Picker HTML (Maintenant activé aussi pour les dessins)
-                const colorIndicator = `<div class="color-picker-wrapper shrink-0 shadow-inner" style="background-color: ${data.color}">
-                                         <input type="color" value="${data.color}" onchange="updateLayerColor('${id}', this.value)">
-                                       </div>`;
+                const colorIndicator = `
+                    <div class="color-picker-wrapper shrink-0 shadow-sm" style="background-color: ${data.color}">
+                        <input type="color" value="${data.color}" onchange="updateLayerColor('${id}', this.value)">
+                    </div>`;
 
-                const deleteAction = data.permanent 
-                    ? `<button onclick="clearDrawnItems()" class="text-gray-400 hover:text-red-500 p-1 opacity-0 group-hover:opacity-100 transition" title="Effacer tout"><svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd" /></svg></button>`
-                    : `<button onclick="removeLayer('${id}')" class="text-gray-400 hover:text-red-500 p-1 opacity-0 group-hover:opacity-100 transition" title="Supprimer"><svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" /></svg></button>`;
+                const deleteBtn = data.permanent 
+                    ? `<button onclick="clearDrawnItems()" class="text-gray-300 hover:text-red-500 p-2"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg></button>`
+                    : `<button onclick="removeLayer('${id}')" class="text-gray-300 hover:text-red-500 p-2"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg></button>`;
 
                 item.innerHTML = `
-                    <div class="flex items-center gap-2 overflow-hidden flex-1">
-                        <input type="checkbox" ${isVisible ? 'checked' : ''} onchange="toggleLayer('${id}', this.checked)" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer">
+                    <div class="flex items-center gap-3 overflow-hidden flex-1">
+                        <input type="checkbox" ${isVisible ? 'checked' : ''} onchange="toggleLayer('${id}', this.checked)" class="w-6 h-6 rounded-lg text-indigo-600 focus:ring-indigo-500 border-gray-300">
                         ${colorIndicator}
-                        <span class="truncate text-xs font-bold text-gray-700" title="${data.name}">${data.name}</span>
+                        <span class="truncate text-sm font-bold text-slate-700" title="${data.name}">${data.name}</span>
                     </div>
-                    ${deleteAction}
+                    ${deleteBtn}
                 `;
                 container.appendChild(item);
             });
@@ -510,12 +556,11 @@
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = "projet_carto_cc49.json";
+            a.download = "projet_val_europe_" + new Date().toLocaleDateString().replace(/\//g, '-') + ".json";
             a.click();
             URL.revokeObjectURL(url);
-            
-            hasUnsavedChanges = false; // Réinitialiser l'alerte après sauvegarde réussie
-            showToast("Projet sauvegardé.", "green");
+            hasUnsavedChanges = false;
+            showToast("Projet sauvegardé !", "indigo");
         };
 
         document.getElementById('loadProjectInput').addEventListener('change', async function(e) {
@@ -533,10 +578,10 @@
                     if (l.type === 'drawn') {
                         layersStorage['drawn_layers'].color = l.color;
                         L.geoJSON(l.geojson, {
-                            style: { color: l.color },
+                            style: { color: l.color, weight: 4 },
                             onEachFeature: function(feature, layer) {
                                 if (feature.properties && feature.properties.name) {
-                                    layer.bindPopup(`<div class="text-sm"><strong class="text-indigo-700 block text-base">${feature.properties.name}</strong>${feature.properties.comment ? `<p class="mt-1 text-gray-600">${feature.properties.comment.replace(/\n/g, '<br>')}</p>` : ''}</div>`);
+                                    layer.bindPopup(`<div class="text-sm"><strong>${feature.properties.name}</strong><p class="mt-1">${feature.properties.comment || ''}</p></div>`);
                                 }
                                 drawnItems.addLayer(layer);
                             }
@@ -546,7 +591,7 @@
                         const newLayer = L.geoJSON(l.geojson, {
                             style: { color: l.color, weight: 3, opacity: 0.9 },
                             onEachFeature: function(f, layer) {
-                                layer.bindPopup(`<div class="text-xs"><span class="text-gray-400 uppercase font-bold tracking-tighter">Couche source</span><div class="text-indigo-600 font-bold text-sm truncate">${l.name}</div></div>`);
+                                layer.bindPopup(`<div class="text-xs"><strong>${l.name}</strong></div>`);
                             }
                         });
                         layersStorage[l.id] = { name: l.name, color: l.color, layer: newLayer, type: 'dxf' };
@@ -555,7 +600,7 @@
                 });
                 renderLegend();
                 hasUnsavedChanges = false;
-                showToast("Projet chargé.", "indigo");
+                showToast("Projet chargé avec succès.", "indigo");
             } catch(err) {
                 showToast("Erreur de lecture du projet.", "red");
             } finally {
@@ -571,10 +616,9 @@
         function showLoader(show) { document.getElementById('loader').style.display = show ? 'flex' : 'none'; }
         function showToast(msg, colorName) {
             const toast = document.getElementById('toast');
-            toast.querySelector('div').className = `bg-slate-800 text-white px-6 py-3 rounded shadow-2xl flex items-center gap-3 border-l-4 border-${colorName}-500`;
             document.getElementById('toast-msg').innerText = msg;
             toast.classList.remove('hidden');
-            setTimeout(() => toast.classList.add('hidden'), 5000);
+            setTimeout(() => toast.classList.add('hidden'), 3500);
         }
         renderLegend();
     </script>
