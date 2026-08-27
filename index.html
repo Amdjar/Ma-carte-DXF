@@ -2,13 +2,13 @@
 <html lang="fr">
 <head>
     <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-    <title>Carto CC49 - Import DXF & Dessin (Mobile)</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Carto CC49 - Récolement & Réseaux Éclairage</title>
     
     <!-- Tailwind CSS -->
     <script src="https://cdn.tailwindcss.com"></script>
     
-    <!-- Leaflet & Geoman -->
+    <!-- Leaflet & Geoman (Dessin) -->
     <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
     <link rel="stylesheet" href="https://unpkg.com/@geoman-io/leaflet-geoman-free@latest/dist/leaflet-geoman.css" />
     
@@ -16,143 +16,198 @@
     <script src="https://cdnjs.cloudflare.com/ajax/libs/proj4js/2.9.0/proj4.js"></script>
 
     <style>
-        /* Utilisation de l'unité svh (small viewport height) pour mobile */
-        #map { height: calc(100svh - 64px); width: 100%; }
-        @media (min-width: 768px) {
-            #map { height: calc(100vh - 80px); }
-        }
-
+        #map { height: calc(100vh - 80px); width: 100%; cursor: default; }
+        .map-crosshair { cursor: crosshair !important; }
+        
         .loading-overlay {
             display: none;
-            position: fixed;
+            position: absolute;
             top: 0; left: 0; right: 0; bottom: 0;
-            background: rgba(255,255,255,0.85);
-            z-index: 9999;
+            background: rgba(255,255,255,0.8);
+            z-index: 4000;
             justify-content: center;
             align-items: center;
             flex-direction: column;
         }
-
-        /* Style spécifique pour la légende sur mobile */
-        @media (max-width: 767px) {
-            #legend-container {
-                position: fixed;
-                bottom: -100%;
-                left: 0;
-                right: 0;
-                width: 100%;
-                max-height: 70vh;
-                background: white;
-                z-index: 2000;
-                transition: bottom 0.3s ease-in-out;
-                border-radius: 20px 20px 0 0;
-                box-shadow: 0 -10px 25px rgba(0,0,0,0.15);
-            }
-            #legend-container.open {
-                bottom: 0;
-            }
-            .legend-panel { max-height: 50vh; }
-            /* Repositionnement des contrôles Leaflet pour ne pas gêner le bas */
-            .leaflet-bottom.leaflet-left { bottom: 20px; }
+        .legend-panel {
+            max-height: 400px;
+            overflow-y: auto;
         }
-
-        .leaflet-top.leaflet-left { top: 10px; }
-        @media (min-width: 768px) {
-            .leaflet-top.leaflet-left { top: 100px; }
-        }
+        .leaflet-top.leaflet-left { top: 120px; }
         
+        /* Style pour le sélecteur de couleur discret */
         .color-picker-wrapper {
             position: relative;
-            width: 24px;
-            height: 24px;
+            width: 16px;
+            height: 16px;
             border-radius: 50%;
             overflow: hidden;
             cursor: pointer;
-            border: 2px solid white;
-            box-shadow: 0 0 0 1px #ddd;
+            border: 1px solid #ddd;
         }
         .color-picker-wrapper input[type="color"] {
             position: absolute;
             top: -5px;
             left: -5px;
-            width: 40px;
-            height: 40px;
+            width: 30px;
+            height: 30px;
             cursor: pointer;
             border: none;
             background: none;
         }
 
-        /* Amélioration visuelle pour Geoman sur mobile */
-        .leaflet-pm-toolbar.leaflet-bar {
-            border: none !important;
-            box-shadow: 0 4px 12px rgba(0,0,0,0.1) !important;
+        /* Animation pour le segment en cours de suppression */
+        @keyframes pulse-line-anim {
+            0% { opacity: 1; }
+            50% { opacity: 0.5; }
+            100% { opacity: 1; }
+        }
+        .pulse-line {
+            animation: pulse-line-anim 1.5s infinite;
+            filter: drop-shadow(0 0 4px rgba(239, 68, 68, 0.8));
         }
     </style>
 </head>
 <body class="bg-gray-100 font-sans overflow-hidden">
 
-    <!-- Écran de chargement -->
-    <div id="loader" class="loading-overlay">
-        <div class="animate-spin rounded-full h-12 w-12 border-b-2 border-indigo-600"></div>
-        <p class="mt-4 font-bold text-indigo-800">Traitement en cours...</p>
+    <!-- Menu contextuel discret au clic droit pour la coupe multiple -->
+    <div id="cut-context-menu" class="hidden absolute z-[5000] bg-white rounded-lg shadow-xl border border-gray-200 py-2 w-64 text-sm">
+        <div class="px-4 py-1 text-xs font-semibold text-gray-400 uppercase border-b border-gray-100 mb-1" id="cut-menu-count">0 segment(s) sélectionné(s)</div>
+        <button onclick="executeBatchCut()" class="w-full text-left px-4 py-2 hover:bg-red-50 text-red-600 font-bold flex items-center gap-2 transition">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+            </svg>
+            Supprimer la sélection
+        </button>
+        <button onclick="clearCutSelection()" class="w-full text-left px-4 py-2 hover:bg-gray-100 text-gray-700 flex items-center gap-2 transition">
+            <svg class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" />
+            </svg>
+            Annuler la sélection
+        </button>
     </div>
 
-    <!-- Modale de saisie des attributs (Ajustée pour mobile) -->
-    <div id="attr-modal" class="hidden fixed inset-0 bg-black/60 z-[5000] flex items-center justify-center backdrop-blur-sm p-4">
-        <div class="bg-white p-6 rounded-2xl shadow-2xl w-full max-w-sm border border-gray-100">
+    <div id="loader" class="loading-overlay">
+        <div class="animate-spin rounded-full h-12 w-12 border-b-4 border-indigo-600 mb-4"></div>
+        <p class="font-bold text-indigo-800 text-lg">Analyse du réseau en cours...</p>
+        <p class="text-sm text-gray-500 mt-2">Recherche des connexions topologiques</p>
+    </div>
+
+    <div id="attr-modal" class="hidden fixed inset-0 bg-black/50 z-[3000] flex items-center justify-center backdrop-blur-sm">
+        <div class="bg-white p-6 rounded-lg shadow-2xl w-96 border border-gray-200">
             <h3 class="font-bold text-lg text-gray-800 mb-4 flex items-center gap-2">
                 <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-indigo-500" viewBox="0 0 20 20" fill="currentColor">
                     <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
                 </svg>
                 Attributs de l'objet
             </h3>
-            <label class="block text-xs font-bold text-gray-400 uppercase mb-1">Nom / Référence</label>
-            <input type="text" id="attr-name" placeholder="Ex: Poteau électrique" class="w-full mb-4 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none">
+            <label class="block text-xs font-semibold text-gray-600 uppercase mb-1">Nom / Référence</label>
+            <input type="text" id="attr-name" placeholder="Ex: Poteau électrique 12" class="w-full mb-4 p-2 border border-gray-300 rounded focus:ring-2 focus:ring-indigo-500 focus:outline-none">
             
-            <label class="block text-xs font-bold text-gray-400 uppercase mb-1">Commentaire</label>
-            <textarea id="attr-comment" placeholder="Vos observations..." rows="3" class="w-full mb-6 p-3 bg-gray-50 border border-gray-200 rounded-xl focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
+            <label class="block text-xs font-semibold text-gray-600 uppercase mb-1">Commentaire</label>
+            <textarea id="attr-comment" placeholder="Vos observations..." rows="3" class="w-full mb-6 p-2 border border-gray-300 rounded focus:ring-2 focus:ring-indigo-500 focus:outline-none"></textarea>
             
-            <div class="flex gap-3">
-                <button onclick="closeAttrModal(false)" class="flex-1 py-3 bg-gray-100 text-gray-600 font-bold rounded-xl active:bg-gray-200 transition">Annuler</button>
-                <button onclick="closeAttrModal(true)" class="flex-1 py-3 bg-indigo-600 text-white font-bold rounded-xl active:bg-indigo-700 transition shadow-lg shadow-indigo-200">Enregistrer</button>
+            <div class="flex justify-end gap-3">
+                <button onclick="closeAttrModal(false)" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded transition">Annuler</button>
+                <button onclick="closeAttrModal(true)" class="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded transition">Enregistrer</button>
             </div>
         </div>
     </div>
 
-    <!-- Header adaptatif -->
-    <header class="h-16 md:h-20 bg-slate-900 text-white flex items-center justify-between px-4 md:px-6 shadow-lg z-[2100] relative">
-        <div class="flex items-center gap-2 md:gap-3">
-            <div class="bg-indigo-500 p-1.5 md:p-2 rounded-lg">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 md:h-6 md:w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 20l-5.447-2.724A1 1 0 013 16.382V5.618a1 1 0 011.447-.894L9 7m0 13l6-3m-6 3V7m6 10l4.553 2.276A1 1 0 0021 18.382V7.618a1 1 0 00-.553-.894L15 4m0 13V4m0 0L9 7" />
+    <div id="armoire-modal" class="hidden fixed inset-0 bg-black/50 z-[3000] flex items-center justify-center backdrop-blur-sm">
+        <div class="bg-white p-6 rounded-lg shadow-2xl w-96 border border-gray-200">
+            <h3 id="armoire-modal-title" class="font-bold text-lg text-gray-800 mb-4 flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-amber-500" viewBox="0 0 20 20" fill="currentColor">
+                    <path fill-rule="evenodd" d="M11.3 1.046A1 1 0 0112 2v5h4a1 1 0 01.82 1.573l-7 10A1 1 0 018 18v-5H4a1 1 0 01-.82-1.573l7-10a1 1 0 011.12-.38z" clip-rule="evenodd" />
+                </svg>
+                Définir une Armoire
+            </h3>
+            <label class="block text-xs font-semibold text-gray-600 uppercase mb-1">Nom de l'armoire</label>
+            <input type="text" id="armoire-name" placeholder="Ex: Armoire Rue de Paris" class="w-full mb-4 p-2 border border-gray-300 rounded focus:ring-2 focus:ring-amber-500 focus:outline-none">
+            
+            <label class="block text-xs font-semibold text-gray-600 uppercase mb-1">Tolérance de connexion (mètres)</label>
+            <input type="number" id="armoire-tolerance" value="1.5" step="0.5" class="w-full mb-6 p-2 border border-gray-300 rounded focus:ring-2 focus:ring-amber-500 focus:outline-none" title="Distance max entre deux lignes pour qu'elles soient considérées comme connectées.">
+            
+            <div class="flex justify-end gap-3">
+                <button onclick="closeArmoireModal(false)" class="px-4 py-2 bg-gray-100 hover:bg-gray-200 text-gray-700 font-medium rounded transition">Annuler</button>
+                <button id="armoire-modal-btn" onclick="closeArmoireModal(true)" class="px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white font-medium rounded transition">Détecter le réseau</button>
+            </div>
+        </div>
+    </div>
+
+    <header class="h-20 bg-slate-900 text-white flex items-center justify-between px-6 shadow-lg z-[2000] relative">
+        <div class="flex items-center gap-3">
+            <div class="bg-indigo-500 p-2 rounded-lg shadow-inner">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
                 </svg>
             </div>
             <div>
-                <h1 class="text-sm md:text-lg font-bold leading-none uppercase">VAL D'EUROPE</h1>
-                <p class="hidden md:block text-[10px] text-indigo-400 tracking-widest uppercase">Cartographie DXF</p>
+                <h1 class="text-lg font-bold leading-none">VIEWER DXF - ÉCLAIRAGE</h1>
+                <p class="text-[10px] text-indigo-400 tracking-widest uppercase">Cartographie & Détection Réseau</p>
             </div>
         </div>
         
-        <div class="flex gap-2 items-center">
-            <div class="flex bg-slate-800 rounded-lg p-1 border border-slate-700">
-                <label class="p-2 text-emerald-400 cursor-pointer" title="Ouvrir">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+        <div class="flex gap-3 items-center">
+            
+            <!-- Actions Projet -->
+            <div class="flex bg-slate-800 rounded p-1 border border-slate-700">
+                <label class="hover:bg-slate-700 text-gray-300 px-3 py-1.5 rounded text-xs font-bold cursor-pointer transition flex items-center gap-2" title="Ouvrir un projet sauvegardé">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-emerald-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 19a2 2 0 01-2-2V7a2 2 0 012-2h4l2 2h4a2 2 0 012 2v1M5 19h14a2 2 0 002-2v-5a2 2 0 00-2-2H9a2 2 0 00-2 2v5a2 2 0 01-2 2z" />
                     </svg>
+                    OUVRIR
                     <input type="file" id="loadProjectInput" class="hidden" accept=".json">
                 </label>
-                <button onclick="saveProject()" class="p-2 text-sky-400 border-l border-slate-600" title="Sauvegarder">
-                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                
+                <button onclick="saveProject()" class="hover:bg-slate-700 text-gray-300 px-3 py-1.5 rounded text-xs font-bold cursor-pointer transition flex items-center gap-2 border-l border-slate-600 pl-4" title="Télécharger toutes les données actuelles">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 text-sky-400" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8 7H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V9a2 2 0 00-2-2h-3m-1 4l-3 3m0 0l-3-3m3 3V4" />
+                    </svg>
+                    SAUVEGARDER
+                </button>
+            </div>
+
+            <div class="hidden md:block w-px h-8 bg-slate-700 mx-2"></div>
+            
+            <!-- Nouveau Boutons Undo / Redo -->
+            <div class="flex bg-slate-800 rounded p-1 border border-slate-700">
+                <button id="btn-undo" onclick="undo()" disabled class="text-gray-400 hover:text-white hover:bg-slate-700 px-2 py-1.5 rounded transition disabled:opacity-50 disabled:cursor-not-allowed" title="Annuler (Ctrl+Z)">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 10h10a8 8 0 018 8v2M3 10l6 6m-6-6l6-6" />
+                    </svg>
+                </button>
+                <button id="btn-redo" onclick="redo()" disabled class="text-gray-400 hover:text-white hover:bg-slate-700 px-2 py-1.5 rounded transition disabled:opacity-50 disabled:cursor-not-allowed border-l border-slate-700" title="Rétablir (Ctrl+Y)">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 10h-10a8 8 0 00-8 8v2M21 10l-6 6m6-6l-6-6" />
                     </svg>
                 </button>
             </div>
 
-            <label class="bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white p-2 md:px-4 md:py-2 rounded-lg text-xs font-bold cursor-pointer transition-all shadow-md flex items-center gap-2">
-                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <div class="hidden md:block w-px h-8 bg-slate-700 mx-2"></div>
+            
+            <!-- Bouton Couper Tronçon -->
+            <button id="btn-cut" onclick="toggleCutMode()" class="bg-slate-800 text-gray-300 border border-red-500/50 hover:bg-red-500 hover:text-white px-4 py-2 rounded text-sm font-bold cursor-pointer transition-all shadow-md flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M14.121 14.121L19 19m-7-7l7-7m-7 7l-2.879-2.879M9 10a2 2 0 100-4 2 2 0 000 4zm0 8a2 2 0 100-4 2 2 0 000 4z" />
+                </svg>
+                COUPER LIGNE
+            </button>
+
+            <!-- Nouveau Bouton : Placer Armoire -->
+            <button id="btn-armoire" onclick="toggleArmoireMode()" class="bg-slate-800 text-gray-300 border border-amber-500/50 hover:bg-amber-500 hover:text-white px-4 py-2 rounded text-sm font-bold cursor-pointer transition-all shadow-md flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 10V3L4 14h7v7l9-11h-7z" />
+                </svg>
+                DÉFINIR ARMOIRE
+            </button>
+
+            <!-- Import DXF -->
+            <label class="bg-indigo-600 hover:bg-indigo-500 text-white px-5 py-2 rounded text-sm font-bold cursor-pointer transition-all shadow-md flex items-center gap-2">
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                     <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 4v16m8-8H4" />
                 </svg>
-                <span class="hidden md:inline">DXF</span>
+                IMPORTER DXF
                 <input type="file" id="fileInput" class="hidden" accept=".dxf">
             </label>
         </div>
@@ -161,58 +216,45 @@
     <main class="relative">
         <div id="map"></div>
         
-        <!-- Bouton bascule Légende sur Mobile -->
-        <button onclick="toggleLegend()" class="md:hidden absolute top-4 right-4 z-[1000] bg-white p-3 rounded-full shadow-xl border border-gray-200 text-slate-800 active:bg-gray-100">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7" />
-            </svg>
-        </button>
-
-        <!-- Container Légende -->
-        <div id="legend-container" class="md:absolute md:top-6 md:right-6 md:w-72 flex flex-col gap-3">
-            <div class="bg-white/95 backdrop-blur md:shadow-2xl md:rounded-2xl border-t md:border border-gray-200 overflow-hidden">
-                <!-- Poignée pour mobile -->
-                <div class="md:hidden w-12 h-1.5 bg-gray-300 rounded-full mx-auto mt-3 mb-1" onclick="toggleLegend()"></div>
-                
-                <div class="px-5 py-3 flex justify-between items-center border-b border-gray-100">
-                    <span class="text-xs font-black uppercase tracking-widest text-slate-400">Couches & Légende</span>
-                    <button onclick="toggleLegend()" class="md:hidden text-gray-400">
-                        <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" viewBox="0 0 20 20" fill="currentColor">
-                            <path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" />
-                        </svg>
-                    </button>
+        <!-- Rubrique Légende -->
+        <div class="absolute top-6 right-6 z-[1000] w-72 flex flex-col gap-3">
+            <div class="bg-white/95 backdrop-blur shadow-xl rounded-lg border border-gray-200 overflow-hidden">
+                <div class="bg-slate-800 text-white px-4 py-2 flex justify-between items-center">
+                    <span class="text-xs font-bold uppercase tracking-wider">Couches & Légende</span>
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 opacity-50" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 6h16M4 12h16m-7 6h7" />
+                    </svg>
                 </div>
-                <div id="legend-content" class="legend-panel p-4 text-sm text-gray-600">
+                <div id="legend-content" class="legend-panel p-3 text-sm text-gray-600">
                     <!-- Généré dynamiquement -->
                 </div>
             </div>
         </div>
         
         <!-- Toast Notification -->
-        <div id="toast" class="fixed bottom-20 left-1/2 -translate-x-1/2 z-[6000] hidden transition-all w-[90%] md:w-auto">
-            <div class="bg-slate-900/90 text-white px-6 py-4 rounded-2xl shadow-2xl flex items-center gap-3 backdrop-blur border border-white/10">
-                <span id="toast-msg" class="text-sm font-semibold"></span>
+        <div id="toast" class="absolute top-4 left-1/2 -translate-x-1/2 z-[4000] hidden transition-all">
+            <div class="bg-slate-800 text-white px-6 py-3 rounded shadow-2xl flex items-center gap-3 border-l-4">
+                <span id="toast-msg" class="text-sm font-medium"></span>
             </div>
         </div>
 
-        <!-- Coordonnées CC49 (Ajusté pour mobile) -->
-        <div class="absolute bottom-4 left-1/2 -translate-x-1/2 z-[1000] flex flex-col gap-2 pointer-events-none w-full px-4">
-            <div class="bg-white/95 backdrop-blur px-4 py-2 rounded-2xl shadow-lg border border-gray-200 text-center pointer-events-auto flex items-center justify-center gap-3 max-w-sm mx-auto">
-                <span class="text-[9px] font-bold text-gray-400 uppercase tracking-tighter shrink-0">CC49</span>
-                <div class="h-4 w-px bg-gray-200"></div>
-                <div id="coords-display" class="text-[11px] md:text-xs font-mono text-indigo-700 font-bold whitespace-nowrap">X: 0.00 | Y: 0.00</div>
+        <!-- Coordonnées CC49 -->
+        <div class="absolute bottom-6 left-1/2 -translate-x-1/2 z-[1000] flex flex-col gap-2 pointer-events-none">
+            <div class="bg-white/90 backdrop-blur px-4 py-2 rounded-full shadow-lg border border-gray-200 text-center pointer-events-auto flex items-center gap-3">
+                <span class="text-[10px] font-bold text-gray-500 uppercase tracking-wider">Position CC49</span>
+                <div class="h-4 w-px bg-gray-300"></div>
+                <div id="coords-display" class="text-xs font-mono text-indigo-700 font-bold">X: 0.00 | Y: 0.00</div>
             </div>
         </div>
     </main>
 
-    <!-- Scripts -->
+    <!-- Scripts de base Leaflet -->
     <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
     <script src="https://unpkg.com/@geoman-io/leaflet-geoman-free@latest/dist/leaflet-geoman.min.js"></script>
 
     <script>
         // --- ÉTAT DE SAUVEGARDE ---
         let hasUnsavedChanges = false;
-
         window.addEventListener('beforeunload', function (e) {
             if (hasUnsavedChanges) {
                 e.preventDefault();
@@ -224,36 +266,34 @@
         const CC49_DEF = "+proj=lcc +lat_1=48.25 +lat_2=49.75 +lat_0=49 +lon_0=3 +x_0=1700000 +y_0=8200000 +ellps=GRS80 +units=m +no_defs";
         proj4.defs("EPSG:3950", CC49_DEF);
 
+        // BBOX Val d'Europe (ou zone d'intérêt élargie)
         const VAL_EUROPE_BBOX = { minLat: 48.825, maxLat: 48.915, minLng: 2.700, maxLng: 2.850 };
 
         // --- CARTE LEAFLET ---
-        const map = L.map('map', { zoomControl: false, maxZoom: 24, tap: true }).setView([48.870, 2.775], 13);
-        
-        // Repositionnement du zoom pour accessibilité mobile (bas gauche)
+        const map = L.map('map', { zoomControl: false, maxZoom: 24 }).setView([48.870, 2.775], 13);
         L.control.zoom({ position: 'bottomleft' }).addTo(map);
 
-        // --- FONDS DE PLAN ---
         const baseLayers = {
-            "IGN Ortho": L.tileLayer('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}', { maxNativeZoom: 19, maxZoom: 24, attribution: '&copy; IGN' }).addTo(map),
-            "Satellite": L.tileLayer('http://mt0.google.com/vt/lyrs=s&hl=fr&x={x}&y={y}&z={z}', { maxNativeZoom: 20, maxZoom: 24, attribution: '&copy; Google' }),
+            "IGN Orthophotos (HD)": L.tileLayer('https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0.0&LAYER=ORTHOIMAGERY.ORTHOPHOTOS&STYLE=normal&FORMAT=image/jpeg&TILEMATRIXSET=PM&TILEMATRIX={z}&TILEROW={y}&TILECOL={x}', { maxNativeZoom: 19, maxZoom: 24, attribution: '&copy; IGN' }).addTo(map),
+            "Google Satellite": L.tileLayer('http://mt0.google.com/vt/lyrs=s&hl=fr&x={x}&y={y}&z={z}', { maxNativeZoom: 20, maxZoom: 24, attribution: '&copy; Google' }),
             "Google Plan": L.tileLayer('http://mt0.google.com/vt/lyrs=m&hl=fr&x={x}&y={y}&z={z}', { maxNativeZoom: 20, maxZoom: 24 }),
+            "Esri World Imagery": L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxNativeZoom: 19, maxZoom: 24 }),
             "Rues (OSM)": L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', { maxNativeZoom: 19, maxZoom: 24 })
         };
         L.control.layers(baseLayers, null, { position: 'bottomright' }).addTo(map);
 
-        // --- GESTION DES COUCHES ---
         let layersStorage = {}; 
         
+        // --- COUCHE DESSIN GEOMAN ---
         const drawnItems = new L.FeatureGroup().addTo(map);
         layersStorage['drawn_layers'] = {
-            name: "Mes Dessins",
+            name: "Dessins Utilisateur",
             color: "#6366f1",
             layer: drawnItems,
             type: "drawn",
             permanent: true 
         };
 
-        // --- GEOMAN (Configuré pour mobile) ---
         map.pm.addControls({
             position: 'topleft',
             drawCircle: false, drawCircleMarker: false, drawRectangle: false, cutPolygon: false,
@@ -261,29 +301,93 @@
         });
         map.pm.setGlobalOptions({ 
             layerGroup: drawnItems,
-            templineStyle: { color: '#6366f1', weight: 4 },
-            hintlineStyle: { color: '#6366f1', dashArray: [5, 5] },
-            snappable: true,
-            snapDistance: 20
+            templineStyle: { color: '#6366f1' },
+            hintlineStyle: { color: '#6366f1', dashArray: [5, 5] }
         });
 
         let pendingLayer = null;
 
+        // --- GESTION DE L'HISTORIQUE (UNDO/REDO) ---
+        let undoStack = [];
+        let redoStack = [];
+        let isRestoringState = false;
+
+        function getProjectState() {
+            const project = { version: 2, layers: [] };
+            for (const id in layersStorage) {
+                const ls = layersStorage[id];
+                const geojson = ls.layer.toGeoJSON();
+                if (ls.type === 'drawn' && geojson.features.length === 0) continue; 
+                project.layers.push({
+                    id: id, name: ls.name, color: ls.color, type: ls.type,
+                    visible: map.hasLayer(ls.layer), geojson: geojson,
+                    latlng: ls.latlng, tolerance: ls.tolerance, rawName: ls.rawName
+                });
+            }
+            return JSON.stringify(project);
+        }
+
+        let currentState = getProjectState(); // État initial vide
+
+        function pushToHistory() {
+            if (isRestoringState) return; // Ne pas sauvegarder pendant qu'on restaure
+            undoStack.push(currentState);
+            if (undoStack.length > 20) undoStack.shift(); // Limiter l'historique à 20 actions
+            currentState = getProjectState();
+            redoStack = []; // Vider le redo
+            updateUndoRedoUI();
+        }
+
+        window.undo = function() {
+            if (undoStack.length === 0) return;
+            redoStack.push(currentState);
+            currentState = undoStack.pop();
+            applyProjectState(JSON.parse(currentState));
+            updateUndoRedoUI();
+            showToast("Action annulée", "gray");
+        };
+
+        window.redo = function() {
+            if (redoStack.length === 0) return;
+            undoStack.push(currentState);
+            currentState = redoStack.pop();
+            applyProjectState(JSON.parse(currentState));
+            updateUndoRedoUI();
+            showToast("Action rétablie", "gray");
+        };
+
+        function updateUndoRedoUI() {
+            const btnUndo = document.getElementById('btn-undo');
+            const btnRedo = document.getElementById('btn-redo');
+            if(btnUndo) btnUndo.disabled = undoStack.length === 0;
+            if(btnRedo) btnRedo.disabled = redoStack.length === 0;
+        }
+
+        // Raccourcis clavier
+        document.addEventListener('keydown', function(e) {
+            if (e.ctrlKey && e.key === 'z') {
+                e.preventDefault(); undo();
+            } else if ((e.ctrlKey && e.key === 'y') || (e.ctrlKey && e.shiftKey && (e.key === 'z' || e.key === 'Z'))) {
+                e.preventDefault(); redo();
+            }
+        });
+        // ------------------------------------------
+
         map.on('pm:create', (e) => {
+            if(isRestoringState) return;
             hasUnsavedChanges = true;
             pendingLayer = e.layer;
             if (pendingLayer.setStyle) {
-                pendingLayer.setStyle({ color: layersStorage['drawn_layers'].color, weight: 4 });
+                pendingLayer.setStyle({ color: layersStorage['drawn_layers'].color });
             }
-            
             document.getElementById('attr-modal').classList.remove('hidden');
             document.getElementById('attr-name').value = '';
             document.getElementById('attr-comment').value = '';
-            setTimeout(() => document.getElementById('attr-name').focus(), 100);
+            document.getElementById('attr-name').focus();
         });
 
-        map.on('pm:remove', () => { hasUnsavedChanges = true; });
-        map.on('pm:edit', () => { hasUnsavedChanges = true; });
+        map.on('pm:remove', () => { if(!isRestoringState) { hasUnsavedChanges = true; pushToHistory(); } });
+        map.on('pm:update', () => { if(!isRestoringState) { hasUnsavedChanges = true; pushToHistory(); } }); // pm:update remplace pm:edit pour éviter les déclenchements multiples
 
         window.closeAttrModal = function(save) {
             document.getElementById('attr-modal').classList.add('hidden');
@@ -294,40 +398,30 @@
                 pendingLayer.feature.properties.name = name;
                 pendingLayer.feature.properties.comment = comment;
                 pendingLayer.bindPopup(`
-                    <div class="text-sm p-1">
+                    <div class="text-sm">
                         <strong class="text-indigo-700 block text-base">${name}</strong>
-                        ${comment ? `<p class="mt-2 text-gray-600 border-t pt-2">${comment.replace(/\n/g, '<br>')}</p>` : ''}
+                        ${comment ? `<p class="mt-1 text-gray-600">${comment.replace(/\n/g, '<br>')}</p>` : ''}
                     </div>
-                `, { maxWidth: 250 });
+                `);
+                pushToHistory(); // Enregistrement dans l'historique après validation du dessin
             } else if (!save && pendingLayer) {
                 drawnItems.removeLayer(pendingLayer);
             }
             pendingLayer = null;
         };
 
-        // --- NAVIGATION & LÉGENDE ---
-        window.toggleLegend = function() {
-            const container = document.getElementById('legend-container');
-            container.classList.toggle('open');
-        }
-
-        // --- COORDONNÉES ---
-        // Sur mobile, on utilise le centre de la carte car il n'y a pas de souris
-        const updateCoords = (latlng) => {
+        // --- COORDONNÉES CURSEUR ---
+        map.on('mousemove', function(e) {
             try {
-                const pt = proj4("EPSG:4326", "EPSG:3950", [latlng.lng, latlng.lat]);
+                const pt = proj4("EPSG:4326", "EPSG:3950", [e.latlng.lng, e.latlng.lat]);
                 document.getElementById('coords-display').innerText = `X: ${pt[0].toFixed(2)} | Y: ${pt[1].toFixed(2)}`;
             } catch(err) {}
-        };
+        });
 
-        map.on('mousemove', (e) => { if (!L.Browser.mobile) updateCoords(e.latlng); });
-        map.on('move', () => { if (L.Browser.mobile) updateCoords(map.getCenter()); });
-
-        // --- IMPORT DXF ---
         document.getElementById('fileInput').addEventListener('change', async function(e) {
             const file = e.target.files[0];
             if (!file) return;
-            showLoader(true);
+            showLoader(true, "Lecture du fichier DXF...");
             try {
                 const text = await file.text();
                 parseDXF(text, file.name);
@@ -366,19 +460,19 @@
 
             if (features.length > 0) {
                 const layerId = "dxf_" + Date.now();
-                const color = getRandomColor();
+                const color = "#94a3b8"; // Couleur grise par défaut pour le DXF brut
                 
                 const leafletLayer = L.geoJSON({ type: "FeatureCollection", features: features }, {
-                    style: { color: color, weight: 3, opacity: 0.9 },
+                    style: { color: color, weight: 2, opacity: 0.8 },
                     coordsToLatLng: function(coords) {
                         const conv = proj4("EPSG:3950", "EPSG:4326", [coords[0], coords[1]]);
                         return new L.LatLng(conv[1], conv[0]); 
                     },
                     onEachFeature: function(feature, layer) {
                         layer.bindPopup(`
-                            <div class="text-xs p-1">
-                                <span class="text-gray-400 uppercase font-black tracking-tighter">Source DXF</span>
-                                <div class="text-indigo-600 font-bold text-sm truncate mt-1">${fileName}</div>
+                            <div class="text-xs">
+                                <span class="text-gray-400 uppercase font-bold tracking-tighter">Couche source DXF</span>
+                                <div class="text-slate-600 font-bold text-sm truncate">${fileName}</div>
                             </div>
                         `);
                     }
@@ -391,38 +485,16 @@
                     type: 'dxf'
                 };
 
-                map.fitBounds(leafletLayer.getBounds(), { padding: [20, 20] });
+                map.fitBounds(leafletLayer.getBounds(), { padding: [40, 40] });
                 renderLegend();
-                showToast(`${features.length} objets importés.`, "indigo");
+                pushToHistory(); // Enregistrement après import DXF
+                showToast(`${features.length} objets importés de ${fileName}.`, "indigo");
             } else {
                 showToast("Aucun objet trouvé dans le secteur.", "orange");
             }
         }
 
-        window.updateLayerColor = function(id, color) {
-            if (!layersStorage[id]) return;
-            layersStorage[id].color = color;
-            
-            if (layersStorage[id].layer.setStyle) {
-                layersStorage[id].layer.setStyle({ color: color });
-            } else if (layersStorage[id].layer instanceof L.FeatureGroup) {
-                layersStorage[id].layer.eachLayer(l => {
-                    if (l.setStyle) l.setStyle({ color: color });
-                });
-            }
-
-            if (id === 'drawn_layers') {
-                map.pm.setGlobalOptions({ 
-                    templineStyle: { color: color, weight: 4 },
-                    hintlineStyle: { color: color, dashArray: [5, 5] }
-                });
-            }
-
-            hasUnsavedChanges = true;
-            renderLegend();
-        };
-
-        // Logic d'extraction
+        // --- FONCTIONS EXTRACTION DXF ---
         function isInsideValEurope(coords) {
             const points = Array.isArray(coords[0]) ? coords : [coords];
             return points.some(coord => {
@@ -433,7 +505,6 @@
                 } catch(e) { return false; }
             });
         }
-
         function extractLine(lines, index) { 
             let x1, y1, x2, y2, i = index;
             while (i < lines.length) {
@@ -446,7 +517,6 @@
             if (isNaN(x1) || isNaN(y1)) return null;
             return { feature: { type: "Feature", geometry: { type: "LineString", coordinates: [[x1, y1], [x2, y2]] } }, nextIndex: i };
         }
-
         function extractLwPolyline(lines, index) { 
             const coords = [];
             let i = index, currentX = null;
@@ -459,7 +529,6 @@
             }
             return { feature: { type: "Feature", geometry: { type: "LineString", coordinates: coords } }, nextIndex: i };
         }
-
         function extractPolyline(lines, index) { 
             const coords = [];
             let i = index;
@@ -481,40 +550,496 @@
             return { feature: { type: "Feature", geometry: { type: "LineString", coordinates: coords } }, nextIndex: i };
         }
 
-        // --- RENDER LÉGENDE ---
+        let isPlacingArmoire = false;
+        let isCuttingMode = false;
+        let pendingArmoireLatLng = null;
+        let editingArmoireId = null;
+        let selectedCutSegments = []; // Stockage cumulatif des segments à couper
+
+        window.toggleCutMode = function() {
+            if (isPlacingArmoire) toggleArmoireMode();
+            isCuttingMode = !isCuttingMode;
+            
+            const btn = document.getElementById('btn-cut');
+            const mapDiv = document.getElementById('map');
+            
+            if (isCuttingMode) {
+                btn.classList.add('bg-red-500', 'text-white', 'border-red-600');
+                btn.classList.remove('bg-slate-800', 'text-gray-300', 'border-red-500/50');
+                mapDiv.classList.add('map-crosshair');
+                showToast("Cliquez sur un ou plusieurs câbles, puis faites un clic droit pour valider.", "red");
+            } else {
+                btn.classList.remove('bg-red-500', 'text-white', 'border-red-600');
+                btn.classList.add('bg-slate-800', 'text-gray-300', 'border-red-500/50');
+                mapDiv.classList.remove('map-crosshair');
+                clearCutSelection();
+            }
+        };
+
+        window.toggleArmoireMode = function() {
+            if (isCuttingMode) toggleCutMode();
+            isPlacingArmoire = !isPlacingArmoire;
+            editingArmoireId = null;
+            const btn = document.getElementById('btn-armoire');
+            const mapDiv = document.getElementById('map');
+            
+            if (isPlacingArmoire) {
+                btn.classList.add('bg-amber-500', 'text-white', 'border-amber-600');
+                btn.classList.remove('bg-slate-800', 'text-gray-300', 'border-amber-500/50');
+                mapDiv.classList.add('map-crosshair');
+                showToast("Cliquez sur le plan pour définir l'emplacement de l'armoire.", "amber");
+            } else {
+                btn.classList.remove('bg-amber-500', 'text-white', 'border-amber-600');
+                btn.classList.add('bg-slate-800', 'text-gray-300', 'border-amber-500/50');
+                mapDiv.classList.remove('map-crosshair');
+            }
+        };
+
+        map.on('click', function(e) {
+            // Masquer le menu contextuel si ouvert
+            document.getElementById('cut-context-menu').classList.add('hidden');
+
+            if (isPlacingArmoire) {
+                pendingArmoireLatLng = e.latlng;
+                
+                document.getElementById('armoire-modal-title').innerHTML = `
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-amber-500" viewBox="0 0 20 20" fill="currentColor">
+                        <path fill-rule="evenodd" d="M11.3 1.046A1 1 0 0112 2v5h4a1 1 0 01.82 1.573l-7 10A1 1 0 018 18v-5H4a1 1 0 01-.82-1.573l7-10a1 1 0 011.12-.38z" clip-rule="evenodd" />
+                    </svg>
+                    Définir une Armoire`;
+                document.getElementById('armoire-modal-btn').innerText = "Détecter le réseau";
+                
+                document.getElementById('armoire-modal').classList.remove('hidden');
+                document.getElementById('armoire-name').value = '';
+                document.getElementById('armoire-tolerance').value = 1.5;
+                document.getElementById('armoire-name').focus();
+                toggleArmoireMode();
+            } else if (isCuttingMode) {
+                selectSegmentForCut(e.latlng);
+            }
+        });
+
+        // Gestion du clic droit en mode coupe pour afficher le menu contextuel
+        map.on('contextmenu', function(e) {
+            if (isCuttingMode && selectedCutSegments.length > 0) {
+                L.DomEvent.stopPropagation(e);
+                showCustomContextMenu(e.containerPoint);
+            }
+        });
+
+        function showCustomContextMenu(containerPoint) {
+            const menu = document.getElementById('cut-context-menu');
+            document.getElementById('cut-menu-count').innerText = `${selectedCutSegments.length} segment(s) sélectionné(s)`;
+            menu.style.left = `${Math.min(containerPoint.x, window.innerWidth - 270)}px`;
+            menu.style.top = `${Math.min(containerPoint.y, window.innerHeight - 150)}px`;
+            menu.classList.remove('hidden');
+        }
+
+        function bindLayerPopup(layer, parentId) {
+            const ls = layersStorage[parentId];
+            if (ls.type === 'dxf') {
+                layer.bindPopup(`<div class="text-xs"><span class="text-gray-400 uppercase font-bold tracking-tighter">Couche source DXF</span><div class="text-slate-600 font-bold text-sm truncate">${ls.name}</div></div>`);
+            } else if (ls.type === 'drawn') {
+                const f = layer.feature;
+                if (f && f.properties && f.properties.name) {
+                    layer.bindPopup(`
+                        <div class="text-sm">
+                            <strong class="text-indigo-700 block text-base">${f.properties.name}</strong>
+                            ${f.properties.comment ? `<p class="mt-1 text-gray-600">${f.properties.comment.replace(/\n/g, '<br>')}</p>` : ''}
+                        </div>
+                    `);
+                }
+            }
+        }
+
+        function selectSegmentForCut(latlng) {
+            const clickPoint = map.latLngToLayerPoint(latlng);
+            let closestLayer = null;
+            let closestDist = Infinity;
+            let closestSegment = null;
+            let parentId = null;
+
+            Object.keys(layersStorage).forEach(id => {
+                if (layersStorage[id].type === 'dxf' || layersStorage[id].type === 'drawn') {
+                    layersStorage[id].layer.eachLayer(l => {
+                        if (l instanceof L.Polyline && !(l instanceof L.Polygon)) {
+                            const latlngs = l.getLatLngs();
+                            if(latlngs.length > 0 && !Array.isArray(latlngs[0])) {
+                                for (let i = 0; i < latlngs.length - 1; i++) {
+                                    const p1 = map.latLngToLayerPoint(latlngs[i]);
+                                    const p2 = map.latLngToLayerPoint(latlngs[i+1]);
+                                    const dist = L.LineUtil.pointToSegmentDistance(clickPoint, p1, p2);
+                                    if (dist < closestDist) {
+                                        closestDist = dist;
+                                        closestLayer = l;
+                                        closestSegment = i;
+                                        parentId = id;
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+            });
+
+            if (closestDist <= 12 && closestLayer) {
+                // Vérifier si ce segment précis est déjà dans la sélection cumulative
+                const existingIdx = selectedCutSegments.findIndex(s => s.closestLayer === closestLayer && s.closestSegment === closestSegment);
+                
+                if (existingIdx > -1) {
+                    // Désélectionner
+                    map.removeLayer(selectedCutSegments[existingIdx].highlightLayer);
+                    selectedCutSegments.splice(existingIdx, 1);
+                    showToast("Segment retiré de la sélection.", "gray");
+                } else {
+                    // Ajouter et surligner en rouge
+                    const latlngs = closestLayer.getLatLngs();
+                    const i = closestSegment;
+                    const highlightLayer = L.polyline([latlngs[i], latlngs[i+1]], {
+                        color: '#ef4444',
+                        weight: 6,
+                        opacity: 1,
+                        className: 'pulse-line'
+                    }).addTo(map);
+
+                    selectedCutSegments.push({
+                        closestLayer: closestLayer,
+                        closestSegment: closestSegment,
+                        parentId: parentId,
+                        highlightLayer: highlightLayer
+                    });
+
+                    showToast(`${selectedCutSegments.length} segment(s) sélectionné(s). Clic droit pour valider.`, "red");
+                }
+            } else {
+                showToast("Aucun câble trouvé à proximité du clic.", "orange");
+            }
+        }
+
+        window.clearCutSelection = function() {
+            selectedCutSegments.forEach(s => map.removeLayer(s.highlightLayer));
+            selectedCutSegments = [];
+            const menu = document.getElementById('cut-context-menu');
+            if (menu) menu.classList.add('hidden');
+            showToast("Sélection annulée.", "gray");
+        };
+
+        window.executeBatchCut = function() {
+            document.getElementById('cut-context-menu').classList.add('hidden');
+            if (selectedCutSegments.length === 0) return;
+
+            let layerMap = new Map();
+            selectedCutSegments.forEach(s => {
+                if (!layerMap.has(s.closestLayer)) {
+                    layerMap.set(s.closestLayer, { parentId: s.parentId, segments: [] });
+                }
+                layerMap.get(s.closestLayer).segments.push(s.closestSegment);
+                map.removeLayer(s.highlightLayer);
+            });
+
+            layerMap.forEach((data, layer) => {
+                const parentId = data.parentId;
+                const parentGroup = layersStorage[parentId].layer;
+                let latlngs = [...layer.getLatLngs()];
+                const style = layer.options;
+                const feature = layer.feature;
+
+                let segs = [...new Set(data.segments)].sort((a, b) => b - a);
+
+                parentGroup.removeLayer(layer);
+
+                let currentSubLine = [latlngs[0]];
+                let subLines = [];
+
+                for (let i = 0; i < latlngs.length - 1; i++) {
+                    if (segs.includes(i)) {
+                        if (currentSubLine.length > 1) {
+                            subLines.push(currentSubLine);
+                        }
+                        currentSubLine = [latlngs[i+1]];
+                    } else {
+                        currentSubLine.push(latlngs[i+1]);
+                    }
+                }
+                if (currentSubLine.length > 1) {
+                    subLines.push(currentSubLine);
+                }
+
+                subLines.forEach(pts => {
+                    if (pts.length > 1) {
+                        const newLine = L.polyline(pts, style).addTo(parentGroup);
+                        newLine.feature = feature;
+                        bindLayerPopup(newLine, parentId);
+                    }
+                });
+            });
+
+            selectedCutSegments = [];
+            hasUnsavedChanges = true;
+            pushToHistory(); // Enregistrement après coupe
+            showToast("Tronçons sélectionnés supprimés avec succès.", "green");
+        };
+
+        window.editArmoire = function(id) {
+            const data = layersStorage[id];
+            if (!data) return;
+            
+            editingArmoireId = id;
+            pendingArmoireLatLng = data.latlng;
+            
+            document.getElementById('armoire-name').value = data.rawName || data.name.replace('Armoire : ', '');
+            document.getElementById('armoire-tolerance').value = data.tolerance || 1.5;
+            
+            // Adapter la modale pour une édition
+            document.getElementById('armoire-modal-title').innerHTML = `
+                <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-amber-500" viewBox="0 0 20 20" fill="currentColor">
+                    <path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" />
+                </svg>
+                Modifier le paramétrage`;
+            document.getElementById('armoire-modal-btn').innerText = "Recalculer le réseau";
+            
+            document.getElementById('armoire-modal').classList.remove('hidden');
+            document.getElementById('armoire-tolerance').focus();
+        };
+
+        window.closeArmoireModal = function(save) {
+            document.getElementById('armoire-modal').classList.add('hidden');
+            if (save && pendingArmoireLatLng) {
+                const name = document.getElementById('armoire-name').value || 'Armoire Inconnue';
+                const tol = parseFloat(document.getElementById('armoire-tolerance').value) || 1.5;
+                // Passer l'ID en édition s'il y en a un
+                processArmoireNetwork(pendingArmoireLatLng, name, tol, editingArmoireId);
+            }
+            pendingArmoireLatLng = null;
+            editingArmoireId = null;
+        };
+
+        function processArmoireNetwork(latlng, name, tolerance, existingId = null) {
+            showLoader(true, existingId ? "Recalcul du réseau en cours..." : "Analyse et isolation du réseau connecté...");
+            
+            // On laisse un petit délai pour permettre au loader de s'afficher (l'algorithme peut bloquer le thread)
+            setTimeout(() => {
+                try {
+                    let allLines = [];
+                    // Récupérer toutes les lignes pour l'analyse (DXF et Dessins manuels)
+                    Object.keys(layersStorage).forEach(id => {
+                        if (layersStorage[id].type === 'dxf' || layersStorage[id].type === 'drawn') {
+                            layersStorage[id].layer.eachLayer(l => {
+                                if (l instanceof L.Polyline && !(l instanceof L.Polygon)) {
+                                    allLines.push({
+                                        id: id,
+                                        layer: l,
+                                        parentGroup: layersStorage[id].layer,
+                                        // Aplatit pour s'assurer qu'on a juste une liste de LatLng
+                                        latlngs: l.getLatLngs().flat(Infinity)
+                                    });
+                                }
+                            });
+                        }
+                    });
+
+                    let connectedLines = new Set();
+                    let queue = [];
+
+                    // 1. Trouver les premiers câbles directement connectés à l'armoire
+                    allLines.forEach(item => {
+                        let isNear = item.latlngs.some(ll => map.distance(latlng, ll) <= tolerance);
+                        if (isNear) {
+                            connectedLines.add(item);
+                            queue.push(item);
+                        }
+                    });
+
+                    // 2. BFS: Parcourir le réseau topologiquement pour trouver les câbles en cascade
+                    while(queue.length > 0) {
+                        let current = queue.shift();
+                        allLines.forEach(other => {
+                            if (!connectedLines.has(other)) {
+                                let isConnected = false;
+                                // Comparer les vertices des deux lignes
+                                for (let ll1 of current.latlngs) {
+                                    for (let ll2 of other.latlngs) {
+                                        if (map.distance(ll1, ll2) <= tolerance) {
+                                            isConnected = true;
+                                            break;
+                                        }
+                                    }
+                                    if (isConnected) break;
+                                }
+                                if (isConnected) {
+                                    connectedLines.add(other);
+                                    queue.push(other);
+                                }
+                            }
+                        });
+                    }
+
+                    // Créer un groupe spécifique pour l'armoire et son réseau
+                    const armoireId = existingId || 'armoire_' + Date.now();
+                    const themeColor = existingId ? layersStorage[existingId].color : getRandomColor();
+                    const armoireGroup = existingId ? layersStorage[existingId].layer : L.featureGroup().addTo(map);
+
+                    // En cas de recalcul, vider le groupe précédent
+                    if (existingId) {
+                        armoireGroup.clearLayers();
+                    }
+
+                    // --- Créer l'icône de l'armoire ---
+                    const markerIcon = createArmoireIcon(themeColor);
+                    const marker = L.marker(latlng, {icon: markerIcon});
+                    marker.bindPopup(`<div class="text-center font-bold text-base text-gray-800">${name}</div><div class="text-xs text-gray-500 uppercase">Armoire d'éclairage</div>`);
+                    armoireGroup.addLayer(marker);
+
+                    // --- Créer une copie stylisée des lignes connectées ---
+                    connectedLines.forEach(item => {
+                        // On clone la ligne géométrique pour ne pas toucher au DXF d'origine
+                        const clonedLayer = L.polyline(item.layer.getLatLngs());
+                        
+                        // On ajoute au groupe de l'armoire
+                        armoireGroup.addLayer(clonedLayer);
+                        
+                        // On met en avant visuellement la copie
+                        clonedLayer.setStyle({ color: themeColor, weight: 4, opacity: 1 });
+                        clonedLayer.bindPopup(`
+                            <div class="text-xs">
+                                <span class="text-gray-400 uppercase font-bold tracking-tighter">Réseau</span>
+                                <div class="text-amber-600 font-bold text-sm truncate">${name}</div>
+                            </div>
+                        `);
+                    });
+
+                    layersStorage[armoireId] = {
+                        name: (name.startsWith("Armoire : ") ? name : "Armoire : " + name),
+                        color: themeColor,
+                        layer: armoireGroup,
+                        type: 'armoire',
+                        latlng: latlng,
+                        tolerance: tolerance,
+                        rawName: name.replace('Armoire : ', '')
+                    };
+
+                    hasUnsavedChanges = true;
+                    renderLegend();
+                    pushToHistory(); // Enregistrement après recalcul réseau
+
+                    if (connectedLines.size === 0) {
+                        showToast(`Armoire ${existingId ? 'mise à jour' : 'placée'}. Aucun réseau trouvé à moins de ${tolerance}m.`, "orange");
+                    } else {
+                        showToast(`${connectedLines.size} segments connectés identifiés pour ${name}.`, "green");
+                    }
+
+                } catch (err) {
+                    console.error(err);
+                    showToast("Erreur lors de l'analyse du réseau.", "red");
+                } finally {
+                    showLoader(false);
+                }
+            }, 100);
+        }
+
+        // Helper pour créer l'icône dynamique
+        function createArmoireIcon(colorHex) {
+            return L.divIcon({
+                html: `<div style="background-color: ${colorHex}" class="w-6 h-6 border-[3px] border-white rounded-full shadow-lg flex items-center justify-center transform hover:scale-110 transition-transform">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 text-white" viewBox="0 0 20 20" fill="currentColor">
+                                <path fill-rule="evenodd" d="M11.3 1.046A1 1 0 0112 2v5h4a1 1 0 01.82 1.573l-7 10A1 1 0 018 18v-5H4a1 1 0 01-.82-1.573l7-10a1 1 0 011.12-.38z" clip-rule="evenodd" />
+                            </svg>
+                       </div>`,
+                className: '',
+                iconSize: [24, 24],
+                iconAnchor: [12, 12],
+                popupAnchor: [0, -12]
+            });
+        }
+
+        window.updateLayerColor = function(id, color) {
+            if (!layersStorage[id]) return;
+            layersStorage[id].color = color;
+            
+            const lData = layersStorage[id];
+            
+            if (lData.layer.setStyle && lData.type === 'dxf') {
+                lData.layer.setStyle({ color: color });
+            } else if (lData.layer instanceof L.FeatureGroup) {
+                lData.layer.eachLayer(l => {
+                    if (l.setStyle) l.setStyle({ color: color });
+                    
+                    // Si c'est le marker d'une armoire, on doit mettre à jour le divIcon
+                    if (lData.type === 'armoire' && l instanceof L.Marker && l.options.icon instanceof L.DivIcon) {
+                        l.setIcon(createArmoireIcon(color));
+                    }
+                });
+            }
+
+            if (id === 'drawn_layers') {
+                map.pm.setGlobalOptions({ 
+                    templineStyle: { color: color },
+                    hintlineStyle: { color: color, dashArray: [5, 5] }
+                });
+            }
+
+            hasUnsavedChanges = true;
+            renderLegend();
+            pushToHistory();
+        };
+
         function renderLegend() {
             const container = document.getElementById('legend-content');
             container.innerHTML = '';
             
             const keys = Object.keys(layersStorage);
             if (keys.length === 0) {
-                container.innerHTML = '<p class="italic text-gray-400 text-xs text-center py-4">Aucune couche active</p>';
+                container.innerHTML = '<p class="italic text-gray-400 text-xs text-center py-2">Aucune couche active</p>';
                 return;
             }
+
+            // Trier pour mettre les armoires en haut
+            keys.sort((a, b) => {
+                if (layersStorage[a].type === 'armoire' && layersStorage[b].type !== 'armoire') return -1;
+                if (layersStorage[a].type !== 'armoire' && layersStorage[b].type === 'armoire') return 1;
+                return 0;
+            });
 
             keys.forEach(id => {
                 const data = layersStorage[id];
                 const isVisible = map.hasLayer(data.layer);
                 
                 const item = document.createElement('div');
-                item.className = "flex items-center justify-between py-3 px-1 border-b border-gray-50 last:border-0";
+                // Highlight si armoire
+                let bgClass = data.type === 'armoire' ? 'bg-amber-50/50' : 'bg-gray-50/50';
                 
-                const colorIndicator = `
-                    <div class="color-picker-wrapper shrink-0 shadow-sm" style="background-color: ${data.color}">
-                        <input type="color" value="${data.color}" onchange="updateLayerColor('${id}', this.value)">
-                    </div>`;
+                item.className = `flex items-center justify-between mb-3 group ${bgClass} p-2 rounded border border-transparent hover:border-gray-200 hover:bg-white transition shadow-sm`;
+                
+                const colorIndicator = `<div class="color-picker-wrapper shrink-0 shadow-inner" style="background-color: ${data.color}">
+                                         <input type="color" value="${data.color}" onchange="updateLayerColor('${id}', this.value)">
+                                       </div>`;
 
-                const deleteBtn = data.permanent 
-                    ? `<button onclick="clearDrawnItems()" class="text-gray-300 hover:text-red-500 p-2"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" /></svg></button>`
-                    : `<button onclick="removeLayer('${id}')" class="text-gray-300 hover:text-red-500 p-2"><svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12" /></svg></button>`;
+                let editAction = '';
+                if (data.type === 'armoire') {
+                    editAction = `<button onclick="editArmoire('${id}')" class="text-gray-400 hover:text-blue-500 p-1 opacity-0 group-hover:opacity-100 transition mr-1" title="Modifier la tolérance"><svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor"><path d="M13.586 3.586a2 2 0 112.828 2.828l-.793.793-2.828-2.828.793-.793zM11.379 5.793L3 14.172V17h2.828l8.38-8.379-2.83-2.828z" /></svg></button>`;
+                }
+
+                const deleteAction = data.permanent 
+                    ? `<button onclick="clearDrawnItems()" class="text-gray-400 hover:text-red-500 p-1 opacity-0 group-hover:opacity-100 transition" title="Effacer tout"><svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M9 2a1 1 0 00-.894.553L7.382 4H4a1 1 0 000 2v10a2 2 0 002 2h8a2 2 0 002-2V6a1 1 0 100-2h-3.382l-.724-1.447A1 1 0 0011 2H9zM7 8a1 1 0 012 0v6a1 1 0 11-2 0V8zm5-1a1 1 0 00-1 1v6a1 1 0 102 0V8a1 1 0 00-1-1z" clip-rule="evenodd" /></svg></button>`
+                    : `${editAction}<button onclick="removeLayer('${id}')" class="text-gray-400 hover:text-red-500 p-1 opacity-0 group-hover:opacity-100 transition" title="Supprimer"><svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4.293 4.293a1 1 0 011.414 0L10 8.586l4.293-4.293a1 1 0 111.414 1.414L11.414 10l4.293 4.293a1 1 0 01-1.414 1.414L10 11.414l-4.293 4.293a1 1 0 01-1.414-1.414L8.586 10 4.293 5.707a1 1 0 010-1.414z" clip-rule="evenodd" /></svg></button>`;
+
+                // Icône spécifique si type armoire
+                let labelIcon = data.type === 'armoire' 
+                    ? `<svg xmlns="http://www.w3.org/2000/svg" class="h-3 w-3 text-amber-500 mr-1" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M11.3 1.046A1 1 0 0112 2v5h4a1 1 0 01.82 1.573l-7 10A1 1 0 018 18v-5H4a1 1 0 01-.82-1.573l7-10a1 1 0 011.12-.38z" clip-rule="evenodd" /></svg>`
+                    : ``;
 
                 item.innerHTML = `
-                    <div class="flex items-center gap-3 overflow-hidden flex-1">
-                        <input type="checkbox" ${isVisible ? 'checked' : ''} onchange="toggleLayer('${id}', this.checked)" class="w-6 h-6 rounded-lg text-indigo-600 focus:ring-indigo-500 border-gray-300">
+                    <div class="flex items-center gap-2 overflow-hidden flex-1">
+                        <input type="checkbox" ${isVisible ? 'checked' : ''} onchange="toggleLayer('${id}', this.checked)" class="w-4 h-4 rounded text-indigo-600 focus:ring-indigo-500 cursor-pointer">
                         ${colorIndicator}
-                        <span class="truncate text-sm font-bold text-slate-700" title="${data.name}">${data.name}</span>
+                        <div class="flex items-center overflow-hidden">
+                            ${labelIcon}
+                            <span class="truncate text-xs font-bold text-gray-700" title="${data.name}">${data.name}</span>
+                        </div>
                     </div>
-                    ${deleteBtn}
+                    <div class="flex items-center shrink-0">
+                        ${deleteAction}
+                    </div>
                 `;
                 container.appendChild(item);
             });
@@ -530,77 +1055,124 @@
             delete layersStorage[id];
             hasUnsavedChanges = true;
             renderLegend();
+            pushToHistory();
         };
 
         window.clearDrawnItems = function() {
-            if(confirm("Voulez-vous vraiment effacer tous vos dessins ?")) {
+            if(confirm("Voulez-vous vraiment effacer tous vos dessins manuels ?")) {
                 drawnItems.clearLayers();
                 hasUnsavedChanges = true;
+                pushToHistory();
                 showToast("Dessins effacés", "gray");
             }
         };
 
-        // --- SAUVEGARDE & CHARGEMENT ---
         window.saveProject = function() {
-            const project = { version: 1, layers: [] };
-            for (const id in layersStorage) {
-                const ls = layersStorage[id];
-                const geojson = ls.layer.toGeoJSON();
-                if (ls.type === 'drawn' && geojson.features.length === 0) continue; 
-                project.layers.push({
-                    id: id, name: ls.name, color: ls.color, type: ls.type,
-                    visible: map.hasLayer(ls.layer), geojson: geojson
-                });
-            }
+            const project = JSON.parse(getProjectState()); // Réutilisation de la fonction centralisée
             const blob = new Blob([JSON.stringify(project)], { type: "application/json" });
             const url = URL.createObjectURL(blob);
             const a = document.createElement('a');
             a.href = url;
-            a.download = "projet_val_europe_" + new Date().toLocaleDateString().replace(/\//g, '-') + ".json";
+            a.download = "projet_eclairage_val_europe.json";
             a.click();
             URL.revokeObjectURL(url);
+            
             hasUnsavedChanges = false;
-            showToast("Projet sauvegardé !", "indigo");
+            showToast("Projet sauvegardé.", "green");
         };
+
+        // Fonction centralisée d'application de l'état (Sert pour loadProject et Undo/Redo)
+        function applyProjectState(project, isFullLoad = false) {
+            isRestoringState = true;
+            
+            // Nettoyage existant
+            for (const id in layersStorage) {
+                if (layersStorage[id].permanent) layersStorage[id].layer.clearLayers();
+                else { map.removeLayer(layersStorage[id].layer); delete layersStorage[id]; }
+            }
+            
+            // Nettoyage UI secondaire
+            selectedCutSegments = [];
+            const cutMenu = document.getElementById('cut-context-menu');
+            if(cutMenu) cutMenu.classList.add('hidden');
+
+            // Reconstruction
+            project.layers.forEach(l => {
+                if (l.type === 'drawn') {
+                    layersStorage['drawn_layers'].color = l.color;
+                    L.geoJSON(l.geojson, {
+                        style: { color: l.color },
+                        onEachFeature: function(feature, layer) {
+                            if (feature.properties && feature.properties.name) {
+                                layer.bindPopup(`<div class="text-sm"><strong class="text-indigo-700 block text-base">${feature.properties.name}</strong>${feature.properties.comment ? `<p class="mt-1 text-gray-600">${feature.properties.comment.replace(/\n/g, '<br>')}</p>` : ''}</div>`);
+                            }
+                            drawnItems.addLayer(layer);
+                        }
+                    });
+                    if (!l.visible) map.removeLayer(drawnItems);
+                
+                } else if (l.type === 'dxf') {
+                    const newLayer = L.geoJSON(l.geojson, {
+                        style: { color: l.color, weight: 2, opacity: 0.8 },
+                        onEachFeature: function(f, layer) {
+                            layer.bindPopup(`<div class="text-xs"><span class="text-gray-400 uppercase font-bold tracking-tighter">Couche source DXF</span><div class="text-slate-600 font-bold text-sm truncate">${l.name}</div></div>`);
+                        }
+                    });
+                    layersStorage[l.id] = { name: l.name, color: l.color, layer: newLayer, type: 'dxf' };
+                    if (l.visible) newLayer.addTo(map);
+                
+                } else if (l.type === 'armoire') {
+                    const newLayer = L.geoJSON(l.geojson, {
+                        style: { color: l.color, weight: 4, opacity: 1 },
+                        pointToLayer: function(feature, latlng) {
+                            return L.marker(latlng, { icon: createArmoireIcon(l.color) });
+                        },
+                        onEachFeature: function(f, layer) {
+                            let popupName = l.name.replace('Armoire : ', '');
+                            if (f.geometry.type === 'Point') {
+                                layer.bindPopup(`<div class="text-center font-bold text-base text-gray-800">${popupName}</div><div class="text-xs text-gray-500 uppercase">Armoire d'éclairage</div>`);
+                            } else {
+                                layer.bindPopup(`<div class="text-xs"><span class="text-gray-400 uppercase font-bold tracking-tighter">Réseau</span><div class="text-amber-600 font-bold text-sm truncate">${popupName}</div></div>`);
+                            }
+                        }
+                    });
+                    layersStorage[l.id] = { 
+                        name: l.name, 
+                        color: l.color, 
+                        layer: newLayer, 
+                        type: 'armoire',
+                        latlng: l.latlng,
+                        tolerance: l.tolerance,
+                        rawName: l.rawName || popupName 
+                    };
+                    if (l.visible) newLayer.addTo(map);
+                }
+            });
+            
+            renderLegend();
+            
+            if(isFullLoad) {
+                hasUnsavedChanges = false;
+                undoStack = [];
+                redoStack = [];
+                currentState = getProjectState();
+                updateUndoRedoUI();
+            }
+            
+            isRestoringState = false;
+        }
 
         document.getElementById('loadProjectInput').addEventListener('change', async function(e) {
             const file = e.target.files[0];
             if (!file) return;
-            showLoader(true);
+            showLoader(true, "Chargement du projet...");
             try {
                 const text = await file.text();
                 const project = JSON.parse(text);
-                for (const id in layersStorage) {
-                    if (layersStorage[id].permanent) layersStorage[id].layer.clearLayers();
-                    else { map.removeLayer(layersStorage[id].layer); delete layersStorage[id]; }
-                }
-                project.layers.forEach(l => {
-                    if (l.type === 'drawn') {
-                        layersStorage['drawn_layers'].color = l.color;
-                        L.geoJSON(l.geojson, {
-                            style: { color: l.color, weight: 4 },
-                            onEachFeature: function(feature, layer) {
-                                if (feature.properties && feature.properties.name) {
-                                    layer.bindPopup(`<div class="text-sm"><strong>${feature.properties.name}</strong><p class="mt-1">${feature.properties.comment || ''}</p></div>`);
-                                }
-                                drawnItems.addLayer(layer);
-                            }
-                        });
-                        if (!l.visible) map.removeLayer(drawnItems);
-                    } else if (l.type === 'dxf') {
-                        const newLayer = L.geoJSON(l.geojson, {
-                            style: { color: l.color, weight: 3, opacity: 0.9 },
-                            onEachFeature: function(f, layer) {
-                                layer.bindPopup(`<div class="text-xs"><strong>${l.name}</strong></div>`);
-                            }
-                        });
-                        layersStorage[l.id] = { name: l.name, color: l.color, layer: newLayer, type: 'dxf' };
-                        if (l.visible) newLayer.addTo(map);
-                    }
-                });
-                renderLegend();
-                hasUnsavedChanges = false;
-                showToast("Projet chargé avec succès.", "indigo");
+                
+                applyProjectState(project, true);
+                
+                showToast("Projet chargé.", "indigo");
             } catch(err) {
                 showToast("Erreur de lecture du projet.", "red");
             } finally {
@@ -609,17 +1181,27 @@
             }
         });
 
+        // Utilitaires UI
         function getRandomColor() {
-            const colors = ['#4f46e5', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#0ea5e9', '#f43f5e'];
+            const colors = ['#4f46e5', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#0ea5e9', '#f43f5e', '#14b8a6', '#d946ef'];
             return colors[Math.floor(Math.random() * colors.length)];
         }
-        function showLoader(show) { document.getElementById('loader').style.display = show ? 'flex' : 'none'; }
+        
+        function showLoader(show, text = "Traitement en cours...") { 
+            const loader = document.getElementById('loader');
+            loader.style.display = show ? 'flex' : 'none'; 
+            if(show) loader.querySelector('p').innerText = text;
+        }
+        
         function showToast(msg, colorName) {
             const toast = document.getElementById('toast');
+            toast.querySelector('div').className = `bg-slate-800 text-white px-6 py-3 rounded shadow-2xl flex items-center gap-3 border-l-4 border-${colorName}-500`;
             document.getElementById('toast-msg').innerText = msg;
             toast.classList.remove('hidden');
-            setTimeout(() => toast.classList.add('hidden'), 3500);
+            setTimeout(() => toast.classList.add('hidden'), 5000);
         }
+        
+        // Init
         renderLegend();
     </script>
 </body>
